@@ -1,0 +1,165 @@
+"use server";
+
+import { createClient } from "@/lib/supabase/server";
+import { slugify } from "@/lib/format";
+import type { ActionResult } from "@/lib/types";
+import { revalidatePath } from "next/cache";
+
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+async function requireEditor() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getUser();
+  if (error && !/session missing|not authenticated/i.test(error.message)) {
+    return { supabase, error: error.message };
+  }
+  if (!data.user) {
+    return { supabase, error: "Sign in to change the site." };
+  }
+  return { supabase, error: null };
+}
+
+function refreshSite() {
+  revalidatePath("/", "layout");
+}
+
+export async function syncSession(accessToken: string, refreshToken: string): Promise<ActionResult> {
+  if (!accessToken || !refreshToken) {
+    return { ok: false, error: "Missing session." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.auth.setSession({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function signOut(): Promise<ActionResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signOut();
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function updateArtist(input: {
+  id: string | null;
+  portraitUrl: string;
+  biography: string;
+  artStyle: string;
+  backgroundNotes: string;
+  hasBackgroundNotes: boolean;
+}): Promise<ActionResult> {
+  const { supabase, error } = await requireEditor();
+  if (error) return { ok: false, error };
+
+  const biography = input.biography.trim();
+  const artStyle = input.artStyle.trim();
+  if (!biography || !artStyle) {
+    return { ok: false, error: "Biography and art style are required." };
+  }
+
+  const row: Record<string, string> = {
+    portrait_url: input.portraitUrl.trim(),
+    bio_text: biography,
+    style_text: artStyle,
+    updated_at: new Date().toISOString(),
+  };
+  if (input.hasBackgroundNotes) {
+    row.background_notes = input.backgroundNotes.trim();
+  }
+
+  const result = input.id
+    ? await supabase.from("artist_bio").update(row).eq("id", input.id)
+    : await supabase.from("artist_bio").insert(row);
+
+  if (result.error) return { ok: false, error: result.error.message };
+  refreshSite();
+  return { ok: true };
+}
+
+export async function createSeries(input: {
+  title: string;
+  slug: string;
+  coverUrl: string;
+}): Promise<ActionResult> {
+  const { supabase, error } = await requireEditor();
+  if (error) return { ok: false, error };
+
+  const title = input.title.trim();
+  const slug = slugify(input.slug || input.title);
+  const coverUrl = input.coverUrl.trim();
+  if (!title || !slug || !coverUrl) {
+    return { ok: false, error: "Title, slug, and cover image are required." };
+  }
+  if (!slugPattern.test(slug)) {
+    return { ok: false, error: "Use a slug made of lowercase letters, numbers, and hyphens." };
+  }
+
+  const { error: insertError } = await supabase.from("series").insert({
+    title,
+    slug,
+    cover_image_url: coverUrl,
+  });
+  if (insertError) {
+    if (insertError.code === "23505") {
+      return { ok: false, error: "A series with this address already exists." };
+    }
+    return { ok: false, error: insertError.message };
+  }
+  refreshSite();
+  return { ok: true };
+}
+
+export async function saveArtwork(input: {
+  id?: string;
+  seriesId: string;
+  title: string;
+  medium: string;
+  size: string;
+  price: string;
+  imageUrl: string;
+}): Promise<ActionResult> {
+  const { supabase, error } = await requireEditor();
+  if (error) return { ok: false, error };
+
+  const title = input.title.trim();
+  const medium = input.medium.trim();
+  const size = input.size.trim();
+  const price = input.price.trim();
+  const imageUrl = input.imageUrl.trim();
+  if (!input.seriesId || !title || !medium || !size || !price || !imageUrl) {
+    return { ok: false, error: "Series, title, medium, size, price, and image are required." };
+  }
+
+  const series = await supabase.from("series").select("id").eq("id", input.seriesId).maybeSingle();
+  if (series.error) return { ok: false, error: series.error.message };
+  if (!series.data) return { ok: false, error: "Choose a series." };
+
+  const row = {
+    series_id: input.seriesId,
+    title,
+    medium,
+    size,
+    price,
+    image_url: imageUrl,
+  };
+
+  const result = input.id
+    ? await supabase.from("artworks").update(row).eq("id", input.id)
+    : await supabase.from("artworks").insert(row);
+
+  if (result.error) return { ok: false, error: result.error.message };
+  refreshSite();
+  return { ok: true };
+}
+
+export async function deleteArtwork(id: string): Promise<ActionResult> {
+  const { supabase, error } = await requireEditor();
+  if (error) return { ok: false, error };
+  const { error: deleteError } = await supabase.from("artworks").delete().eq("id", id);
+  if (deleteError) return { ok: false, error: deleteError.message };
+  refreshSite();
+  return { ok: true };
+}
