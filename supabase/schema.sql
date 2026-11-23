@@ -129,6 +129,9 @@ create table if not exists public.site_settings (
   featured_series_id uuid references public.series (id) on delete set null
 );
 
+alter table public.site_settings
+  add column if not exists featured_series_id uuid references public.series (id) on delete set null;
+
 alter table public.site_settings enable row level security;
 
 grant select on public.site_settings to anon, authenticated;
@@ -147,3 +150,7 @@ create policy "Editors write site settings"
   to authenticated
   using (true)
   with check (true);
+
+-- The homepage row is created by the admin save, not by this script.
+-- Reload the API schema cache so a newly created table is visible immediately.
+notify pgrst, 'reload schema';

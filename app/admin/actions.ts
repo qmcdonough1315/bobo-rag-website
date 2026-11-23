@@ -143,14 +143,10 @@ export async function updateSeries(input: {
   return { ok: true };
 }
 
-function missingSiteSettings(error: { message: string; code?: string } | null) {
+function missingSiteSettingsTable(error: { message: string; code?: string } | null) {
   if (!error) return false;
-  return (
-    error.code === "42P01" ||
-    error.code === "PGRST205" ||
-    (/site_settings/i.test(error.message) &&
-      /does not exist|schema cache|could not find/i.test(error.message))
-  );
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  return /could not find the table/i.test(error.message) && /site_settings/i.test(error.message);
 }
 
 export async function setFeaturedSeries(input: {
@@ -166,19 +162,35 @@ export async function setFeaturedSeries(input: {
     if (!existing.data) return { ok: false, error: "Choose a series." };
   }
 
-  const result = await supabase.from("site_settings").upsert(
-    { id: 1, featured_series_id: seriesId },
-    { onConflict: "id" },
-  );
-  if (result.error) {
-    if (missingSiteSettings(result.error)) {
+  const current = await supabase.from("site_settings").select("id").eq("id", 1).maybeSingle();
+  if (current.error) {
+    if (missingSiteSettingsTable(current.error)) {
       return {
         ok: false,
         error: "The homepage setting is not in this project yet. Run supabase/schema.sql again, then save.",
       };
     }
-    return { ok: false, error: result.error.message };
+    return { ok: false, error: current.error.message };
   }
+
+  const row = { id: 1, featured_series_id: seriesId };
+  const write = current.data
+    ? await supabase.from("site_settings").update({ featured_series_id: seriesId }).eq("id", 1)
+    : await supabase.from("site_settings").insert(row);
+
+  if (write.error?.code === "23505") {
+    const retry = await supabase.from("site_settings").update({ featured_series_id: seriesId }).eq("id", 1);
+    if (retry.error) return { ok: false, error: retry.error.message };
+  } else if (write.error) {
+    if (missingSiteSettingsTable(write.error)) {
+      return {
+        ok: false,
+        error: "The homepage setting is not in this project yet. Run supabase/schema.sql again, then save.",
+      };
+    }
+    return { ok: false, error: write.error.message };
+  }
+
   refreshSite();
   return { ok: true };
 }
