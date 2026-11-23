@@ -82,6 +82,16 @@ function missingNotesColumn(error: { message: string; code?: string } | null) {
   );
 }
 
+function missingSiteSettings(error: { message: string; code?: string } | null) {
+  if (!error) return false;
+  return (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    (/site_settings/i.test(error.message) &&
+      /does not exist|schema cache|could not find/i.test(error.message))
+  );
+}
+
 function readCount(value: SeriesRow["artworks"]) {
   if (Array.isArray(value)) return value[0]?.count ?? 0;
   if (value && typeof value === "object" && "count" in value) {
@@ -197,6 +207,36 @@ export async function getSeriesList(): Promise<LoadResult<Series[]>> {
   }
 }
 
+export async function getFeaturedSeriesId(): Promise<LoadResult<string | null>> {
+  if (!isSupabaseConfigured()) {
+    return { ok: true, source: "seed", data: null };
+  }
+
+  try {
+    const supabase = await createClient();
+    const result = await supabase
+      .from("site_settings")
+      .select("featured_series_id")
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (result.error) {
+      if (missingSiteSettings(result.error)) {
+        return { ok: true, source: "supabase", data: null };
+      }
+      return { ok: false, error: message(result.error, "The homepage series could not be loaded.") };
+    }
+
+    return {
+      ok: true,
+      source: "supabase",
+      data: result.data?.featured_series_id ?? null,
+    };
+  } catch (error) {
+    return caught(error, "The homepage series could not be loaded.");
+  }
+}
+
 export async function getSeriesDetail(
   slug: string,
 ): Promise<LoadResult<{ series: Series; artworks: Artwork[] } | null>> {
@@ -261,6 +301,7 @@ export async function getAdminContent(): Promise<
     artist: Artist | null;
     series: Series[];
     artworks: AdminArtwork[];
+    featuredSeriesId: string | null;
   }>
 > {
   if (!isSupabaseConfigured()) {
@@ -270,9 +311,14 @@ export async function getAdminContent(): Promise<
     };
   }
 
-  const [artistResult, seriesResult] = await Promise.all([getArtist(), getSeriesList()]);
+  const [artistResult, seriesResult, featuredResult] = await Promise.all([
+    getArtist(),
+    getSeriesList(),
+    getFeaturedSeriesId(),
+  ]);
   if (!artistResult.ok) return artistResult;
   if (!seriesResult.ok) return seriesResult;
+  if (!featuredResult.ok) return featuredResult;
 
   try {
     const supabase = await createClient();
@@ -302,6 +348,7 @@ export async function getAdminContent(): Promise<
         artist: artistResult.data,
         series: seriesResult.data,
         artworks,
+        featuredSeriesId: featuredResult.data,
       },
     };
   } catch (error) {

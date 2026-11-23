@@ -143,6 +143,46 @@ export async function updateSeries(input: {
   return { ok: true };
 }
 
+function missingSiteSettings(error: { message: string; code?: string } | null) {
+  if (!error) return false;
+  return (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    (/site_settings/i.test(error.message) &&
+      /does not exist|schema cache|could not find/i.test(error.message))
+  );
+}
+
+export async function setFeaturedSeries(input: {
+  seriesId: string | null;
+}): Promise<ActionResult> {
+  const { supabase, error } = await requireEditor();
+  if (error) return { ok: false, error };
+
+  const seriesId = input.seriesId?.trim() || null;
+  if (seriesId) {
+    const existing = await supabase.from("series").select("id").eq("id", seriesId).maybeSingle();
+    if (existing.error) return { ok: false, error: existing.error.message };
+    if (!existing.data) return { ok: false, error: "Choose a series." };
+  }
+
+  const result = await supabase.from("site_settings").upsert(
+    { id: 1, featured_series_id: seriesId },
+    { onConflict: "id" },
+  );
+  if (result.error) {
+    if (missingSiteSettings(result.error)) {
+      return {
+        ok: false,
+        error: "The homepage setting is not in this project yet. Run supabase/schema.sql again, then save.",
+      };
+    }
+    return { ok: false, error: result.error.message };
+  }
+  refreshSite();
+  return { ok: true };
+}
+
 export async function saveArtwork(input: {
   id?: string;
   seriesId: string;

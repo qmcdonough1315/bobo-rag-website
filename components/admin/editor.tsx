@@ -1,6 +1,6 @@
 "use client";
 
-import { createSeries, deleteArtwork, saveArtwork, updateArtist, updateSeries } from "@/app/admin/actions";
+import { createSeries, deleteArtwork, saveArtwork, setFeaturedSeries, updateArtist, updateSeries } from "@/app/admin/actions";
 import { ImagePicker } from "@/components/admin/image-picker";
 import { GalleryImage } from "@/components/gallery-image";
 import { slugify } from "@/lib/format";
@@ -12,14 +12,17 @@ export function Editor({
   artist,
   series,
   artworks,
+  featuredSeriesId,
 }: {
   artist: Artist | null;
   series: Series[];
   artworks: AdminArtwork[];
+  featuredSeriesId: string | null;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-16 px-6 py-12">
       <ArtistForm artist={artist} />
+      <HomepageForm series={series} featuredSeriesId={featuredSeriesId} />
       <SeriesForm />
       <SeriesList series={series} />
       <ArtworkForm series={series} />
@@ -71,6 +74,74 @@ function ArtistForm({ artist }: { artist: Artist | null }) {
         <Field label="Background notes" value={backgroundNotes} onChange={setBackgroundNotes} multiline />
       ) : null}
       <FormStatus pending={pending} message={message} error={error} label="Save biography" />
+    </form>
+  );
+}
+
+function HomepageForm({
+  series,
+  featuredSeriesId,
+}: {
+  series: Series[];
+  featuredSeriesId: string | null;
+}) {
+  const router = useRouter();
+  const savedId = series.some((item) => item.id === featuredSeriesId) ? featuredSeriesId : "";
+  const [seriesId, setSeriesId] = useState(savedId ?? "");
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const chosen = series.find((item) => item.id === seriesId) ?? null;
+  const fallback = series[0] ?? null;
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    setMessage(null);
+    const result = await setFeaturedSeries({ seriesId: seriesId || null });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setMessage("Homepage series saved.");
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-6 border-t border-foreground/10 pt-12">
+      <h2 className="font-display text-3xl">Homepage</h2>
+      {series.length === 0 ? (
+        <p className="text-sm text-muted">Add a series before choosing one for the homepage.</p>
+      ) : (
+        <>
+          <label className="text-sm" htmlFor="featured-series">
+            Featured series
+            <select
+              id="featured-series"
+              value={seriesId}
+              onChange={(event) => setSeriesId(event.target.value)}
+              className="mt-2 w-full border-b border-foreground/20 bg-transparent py-2 outline-none"
+            >
+              <option value="">First series</option>
+              {series.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-sm text-muted">
+            {chosen
+              ? `The homepage shows ${chosen.title} and links to /portfolio/${chosen.slug}.`
+              : fallback
+                ? `The homepage shows ${fallback.title}, the first series, until you choose another.`
+                : null}
+          </p>
+          <FormStatus pending={pending} message={message} error={error} label="Save homepage" />
+        </>
+      )}
     </form>
   );
 }

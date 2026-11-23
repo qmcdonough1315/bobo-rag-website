@@ -24,6 +24,17 @@ export function workCount(count: number) {
   return count === 1 ? "1 work" : `${count} works`;
 }
 
+export function pickFeaturedSeries<T extends { id: string }>(
+  series: T[],
+  featuredSeriesId: string | null,
+) {
+  if (featuredSeriesId) {
+    const chosen = series.find((item) => item.id === featuredSeriesId);
+    if (chosen) return chosen;
+  }
+  return series[0] ?? null;
+}
+
 export function slugify(value: string) {
   return value
     .toLowerCase()

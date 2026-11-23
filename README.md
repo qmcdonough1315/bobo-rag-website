@@ -29,14 +29,14 @@ Set the same two variables in the Vercel project before deploying if the live si
 ## Supabase setup
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the SQL editor, run `supabase/schema.sql`. It creates `artist_bio`, `series`, and `artworks`, the public `artwork-media` storage bucket, read policies for the anon key, and write policies for authenticated editors. It also inserts the same seed rows so the project is not empty.
+2. In the SQL editor, run `supabase/schema.sql`. It creates `artist_bio`, `series`, `artworks`, and a one-row `site_settings` table, the public `artwork-media` storage bucket, read policies for the anon key, and write policies for authenticated editors. It also inserts the same seed rows so the project is not empty. A project that already ran an older copy of this file should run it again so `site_settings` exists. Until then, the homepage keeps showing the first series.
 3. In Authentication → Providers, keep Email enabled.
 4. In Authentication → Users, add the editor. Use Auto Confirm when the project is not sending email yet.
 5. Put the project URL and anon key in `.env.local` and restart `npm run dev`.
 
 Then sign in at `/admin/login`. A signed-in editor is sent to `/admin`.
 
-The editor can update the biography, art style, background notes, and portrait; add a series; edit an existing series title and cover (the address stays the same); and add, edit, or delete artworks. The image picker uploads to the `artwork-media` bucket and stores the public URL. `/admin` is checked again on the server, and `proxy.ts` redirects anonymous visitors to the login page. Next.js 16 uses `proxy.ts` for the file that used to be called middleware.
+The editor can update the biography, art style, background notes, and portrait; choose which series is featured on the homepage; add a series; edit an existing series title and cover (the address stays the same); and add, edit, or delete artworks. The image picker uploads to the `artwork-media` bucket and stores the public URL. `/admin` is checked again on the server, and `proxy.ts` redirects anonymous visitors to the login page. Next.js 16 uses `proxy.ts` for the file that used to be called middleware.
 
 `background_notes` is part of this schema. If an existing table does not have that column, the About page uses biography and art style only.
 
