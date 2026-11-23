@@ -1,6 +1,6 @@
 "use client";
 
-import { createSeries, deleteArtwork, saveArtwork, updateArtist } from "@/app/admin/actions";
+import { createSeries, deleteArtwork, saveArtwork, updateArtist, updateSeries } from "@/app/admin/actions";
 import { ImagePicker } from "@/components/admin/image-picker";
 import { GalleryImage } from "@/components/gallery-image";
 import { slugify } from "@/lib/format";
@@ -21,6 +21,7 @@ export function Editor({
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-16 px-6 py-12">
       <ArtistForm artist={artist} />
       <SeriesForm />
+      <SeriesList series={series} />
       <ArtworkForm series={series} />
       <ArtworkList artworks={artworks} series={series} />
     </div>
@@ -124,6 +125,99 @@ function SeriesForm() {
       />
       <ImagePicker label="Cover image" value={coverUrl} onChange={setCoverUrl} />
       <FormStatus pending={pending} message={message} error={error} label="Add series" />
+    </form>
+  );
+}
+
+function SeriesList({ series }: { series: Series[] }) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  return (
+    <section className="border-t border-foreground/10 pt-12">
+      <h2 className="font-display text-3xl">Series</h2>
+      {series.length === 0 ? (
+        <p className="mt-6 text-sm text-muted">No series yet.</p>
+      ) : (
+        <ul className="mt-8 flex flex-col gap-8">
+          {series.map((item) => (
+            <li key={item.id} className="border-b border-foreground/10 pb-8">
+              {editingId === item.id ? (
+                <EditSeries item={item} onDone={() => setEditingId(null)} />
+              ) : (
+                <SeriesRow item={item} onEdit={() => setEditingId(item.id)} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function SeriesRow({ item, onEdit }: { item: Series; onEdit: () => void }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-[7rem_minmax(0,1fr)]">
+      {item.coverUrl ? (
+        <div className="relative h-28 w-full sm:w-28">
+          <GalleryImage src={item.coverUrl} alt="" sizes="112px" className="object-cover" />
+        </div>
+      ) : (
+        <div className="h-28 bg-foreground/5" />
+      )}
+      <div>
+        <h3 className="font-display text-2xl">{item.title}</h3>
+        <p className="mt-1 text-sm text-muted">/portfolio/{item.slug}</p>
+        <button type="button" className="mt-4 text-sm underline underline-offset-4" onClick={onEdit}>
+          Edit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function EditSeries({ item, onDone }: { item: Series; onDone: () => void }) {
+  const router = useRouter();
+  const [title, setTitle] = useState(item.title);
+  const [coverUrl, setCoverUrl] = useState(item.coverUrl);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    const result = await updateSeries({
+      id: item.id,
+      title,
+      coverUrl,
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    router.refresh();
+    onDone();
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-5">
+      <Field label="Series title" value={title} onChange={setTitle} />
+      <p className="text-sm text-muted">Address stays /portfolio/{item.slug}</p>
+      <ImagePicker label="Cover photo" value={coverUrl} onChange={setCoverUrl} />
+      {error ? (
+        <p role="alert" className="text-sm text-muted">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex gap-3">
+        <button type="submit" disabled={pending} className="border border-foreground px-4 py-2 text-sm disabled:opacity-50">
+          {pending ? "Saving" : "Save series"}
+        </button>
+        <button type="button" className="px-4 py-2 text-sm" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
     </form>
   );
 }

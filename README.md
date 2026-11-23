@@ -36,7 +36,7 @@ Set the same two variables in the Vercel project before deploying if the live si
 
 Then sign in at `/admin/login`. A signed-in editor is sent to `/admin`.
 
-The editor can update the biography, art style, background notes, and portrait; add a series; and add, edit, or delete artworks. The image picker uploads to the `artwork-media` bucket and stores the public URL. `/admin` is checked again on the server, and `proxy.ts` redirects anonymous visitors to the login page. Next.js 16 uses `proxy.ts` for the file that used to be called middleware.
+The editor can update the biography, art style, background notes, and portrait; add a series; edit an existing series title and cover (the address stays the same); and add, edit, or delete artworks. The image picker uploads to the `artwork-media` bucket and stores the public URL. `/admin` is checked again on the server, and `proxy.ts` redirects anonymous visitors to the login page. Next.js 16 uses `proxy.ts` for the file that used to be called middleware.
 
 `background_notes` is part of this schema. If an existing table does not have that column, the About page uses biography and art style only.
 

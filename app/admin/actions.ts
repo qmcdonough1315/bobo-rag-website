@@ -112,6 +112,37 @@ export async function createSeries(input: {
   return { ok: true };
 }
 
+export async function updateSeries(input: {
+  id: string;
+  title: string;
+  coverUrl: string;
+}): Promise<ActionResult> {
+  const { supabase, error } = await requireEditor();
+  if (error) return { ok: false, error };
+
+  const title = input.title.trim();
+  const coverUrl = input.coverUrl.trim();
+  if (!input.id || !title || !coverUrl) {
+    return { ok: false, error: "Title and cover image are required." };
+  }
+
+  const existing = await supabase.from("series").select("id").eq("id", input.id).maybeSingle();
+  if (existing.error) return { ok: false, error: existing.error.message };
+  if (!existing.data) return { ok: false, error: "That series could not be found." };
+
+  const { error: updateError } = await supabase
+    .from("series")
+    .update({
+      title,
+      cover_image_url: coverUrl,
+    })
+    .eq("id", input.id);
+
+  if (updateError) return { ok: false, error: updateError.message };
+  refreshSite();
+  return { ok: true };
+}
+
 export async function saveArtwork(input: {
   id?: string;
   seriesId: string;
