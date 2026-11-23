@@ -29,7 +29,7 @@ Set the same two variables in the Vercel project before deploying if the live si
 ## Supabase setup
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. In the SQL editor, run `supabase/schema.sql`. It creates `artist_bio`, `series`, `artworks`, and a one-row `site_settings` table, the public `artwork-media` storage bucket, read policies for the anon key, and write policies for authenticated editors. It also inserts the same seed rows so the project is not empty. A project that already ran an older copy of this file should run it again so `site_settings` exists. Until then, the homepage keeps showing the first series.
+2. In the SQL editor, run `supabase/schema.sql`. It creates `artist_bio`, `series`, `artworks`, and a one-row `site_settings` table, the public `artwork-media` storage bucket, read policies for the anon key, and write policies for authenticated editors. It does not insert biography, series, artwork, or homepage rows. A project that already ran an older copy of this file should run it again so `site_settings` exists. Until then, the homepage keeps showing the first series.
 3. In Authentication → Providers, keep Email enabled.
 4. In Authentication → Users, add the editor. Use Auto Confirm when the project is not sending email yet.
 5. Put the project URL and anon key in `.env.local` and restart `npm run dev`.
