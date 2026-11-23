@@ -7,5 +7,13 @@ export function supabaseAnonKey() {
 }
 
 export function isSupabaseConfigured() {
-  return Boolean(supabaseUrl() && supabaseAnonKey());
+  const url = supabaseUrl();
+  const key = supabaseAnonKey();
+  if (!url || !key) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
 }
