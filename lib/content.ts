@@ -5,6 +5,7 @@ import type {
   AdminArtwork,
   Artist,
   Artwork,
+  LoadFailure,
   LoadResult,
   Series,
 } from "@/lib/types";
@@ -39,8 +40,38 @@ type ArtworkAdminRow = ArtworkRow & {
   series: { title: string | null; slug: string | null } | { title: string | null; slug: string | null }[] | null;
 };
 
+function isNetworkFailure(error: unknown) {
+  if (!error) return false;
+  const text =
+    error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : typeof error === "object" && error !== null && "message" in error
+        ? String((error as { message: unknown }).message)
+        : String(error);
+  return /fetch failed|Failed to fetch|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|network/i.test(
+    text,
+  );
+}
+
 function message(error: { message: string } | null, fallback: string) {
+  if (isNetworkFailure(error)) {
+    return "Could not reach Supabase. Check that the project is running (not paused) and that NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are set correctly on Vercel.";
+  }
   return error?.message || fallback;
+}
+
+function caught(error: unknown, fallback: string): LoadFailure {
+  if (isNetworkFailure(error)) {
+    return {
+      ok: false,
+      error:
+        "Could not reach Supabase. Check that the project is running (not paused) and that NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are set correctly on Vercel.",
+    };
+  }
+  if (error instanceof Error && error.message) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: false, error: fallback };
 }
 
 function missingNotesColumn(error: { message: string; code?: string } | null) {
@@ -98,40 +129,44 @@ export async function getArtist(): Promise<LoadResult<Artist | null>> {
     return { ok: true, source: "seed", data: seedArtist };
   }
 
-  const supabase = await createClient();
-  const withNotes = await supabase
-    .from("artist_bio")
-    .select("id, portrait_url, bio_text, style_text, background_notes")
-    .limit(1)
-    .maybeSingle();
-
-  if (missingNotesColumn(withNotes.error)) {
-    const withoutNotes = await supabase
+  try {
+    const supabase = await createClient();
+    const withNotes = await supabase
       .from("artist_bio")
-      .select("id, portrait_url, bio_text, style_text")
+      .select("id, portrait_url, bio_text, style_text, background_notes")
       .limit(1)
       .maybeSingle();
 
-    if (withoutNotes.error) {
-      return { ok: false, error: message(withoutNotes.error, "The artist biography could not be loaded.") };
+    if (missingNotesColumn(withNotes.error)) {
+      const withoutNotes = await supabase
+        .from("artist_bio")
+        .select("id, portrait_url, bio_text, style_text")
+        .limit(1)
+        .maybeSingle();
+
+      if (withoutNotes.error) {
+        return { ok: false, error: message(withoutNotes.error, "The artist biography could not be loaded.") };
+      }
+
+      return {
+        ok: true,
+        source: "supabase",
+        data: withoutNotes.data ? mapArtist(withoutNotes.data, false) : null,
+      };
+    }
+
+    if (withNotes.error) {
+      return { ok: false, error: message(withNotes.error, "The artist biography could not be loaded.") };
     }
 
     return {
       ok: true,
       source: "supabase",
-      data: withoutNotes.data ? mapArtist(withoutNotes.data, false) : null,
+      data: withNotes.data ? mapArtist(withNotes.data, true) : null,
     };
+  } catch (error) {
+    return caught(error, "The artist biography could not be loaded.");
   }
-
-  if (withNotes.error) {
-    return { ok: false, error: message(withNotes.error, "The artist biography could not be loaded.") };
-  }
-
-  return {
-    ok: true,
-    source: "supabase",
-    data: withNotes.data ? mapArtist(withNotes.data, true) : null,
-  };
 }
 
 export async function getSeriesList(): Promise<LoadResult<Series[]>> {
@@ -139,23 +174,27 @@ export async function getSeriesList(): Promise<LoadResult<Series[]>> {
     return { ok: true, source: "seed", data: seedSeries };
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("series")
-    .select("id, title, slug, cover_image_url, artworks(count)")
-    .order("created_at", { ascending: true });
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("series")
+      .select("id, title, slug, cover_image_url, artworks(count)")
+      .order("created_at", { ascending: true });
 
-  if (error) {
-    return { ok: false, error: message(error, "The portfolio could not be loaded.") };
+    if (error) {
+      return { ok: false, error: message(error, "The portfolio could not be loaded.") };
+    }
+
+    return {
+      ok: true,
+      source: "supabase",
+      data: (data ?? [])
+        .map((row) => mapSeries(row))
+        .filter((row): row is Series => row !== null),
+    };
+  } catch (error) {
+    return caught(error, "The portfolio could not be loaded.");
   }
-
-  return {
-    ok: true,
-    source: "supabase",
-    data: (data ?? [])
-      .map((row) => mapSeries(row))
-      .filter((row): row is Series => row !== null),
-  };
 }
 
 export async function getSeriesDetail(
@@ -174,40 +213,47 @@ export async function getSeriesDetail(
     };
   }
 
-  const supabase = await createClient();
-  const seriesResult = await supabase
-    .from("series")
-    .select("id, title, slug, cover_image_url")
-    .eq("slug", slug)
-    .maybeSingle();
+  try {
+    const supabase = await createClient();
+    const seriesResult = await supabase
+      .from("series")
+      .select("id, title, slug, cover_image_url")
+      .eq("slug", slug)
+      .maybeSingle();
 
-  if (seriesResult.error) {
-    return { ok: false, error: message(seriesResult.error, "This series could not be loaded.") };
+    if (seriesResult.error) {
+      return { ok: false, error: message(seriesResult.error, "This series could not be loaded.") };
+    }
+
+    if (!seriesResult.data) {
+      return { ok: true, source: "supabase", data: null };
+    }
+
+    const series = mapSeries({ ...seriesResult.data, artworks: null });
+    if (!series) return { ok: true, source: "supabase", data: null };
+
+    const artworksResult = await supabase
+      .from("artworks")
+      .select("id, series_id, title, medium, size, price, image_url")
+      .eq("series_id", series.id)
+      .order("created_at", { ascending: true });
+
+    if (artworksResult.error) {
+      return {
+        ok: false,
+        error: message(artworksResult.error, "The works in this series could not be loaded."),
+      };
+    }
+
+    const artworks = (artworksResult.data ?? []).map((row) => mapArtwork(row));
+    return {
+      ok: true,
+      source: "supabase",
+      data: { series: { ...series, artworkCount: artworks.length }, artworks },
+    };
+  } catch (error) {
+    return caught(error, "This series could not be loaded.");
   }
-
-  if (!seriesResult.data) {
-    return { ok: true, source: "supabase", data: null };
-  }
-
-  const series = mapSeries({ ...seriesResult.data, artworks: null });
-  if (!series) return { ok: true, source: "supabase", data: null };
-
-  const artworksResult = await supabase
-    .from("artworks")
-    .select("id, series_id, title, medium, size, price, image_url")
-    .eq("series_id", series.id)
-    .order("created_at", { ascending: true });
-
-  if (artworksResult.error) {
-    return { ok: false, error: message(artworksResult.error, "The works in this series could not be loaded.") };
-  }
-
-  const artworks = (artworksResult.data ?? []).map((row) => mapArtwork(row));
-  return {
-    ok: true,
-    source: "supabase",
-    data: { series: { ...series, artworkCount: artworks.length }, artworks },
-  };
 }
 
 export async function getAdminContent(): Promise<
@@ -228,33 +274,37 @@ export async function getAdminContent(): Promise<
   if (!artistResult.ok) return artistResult;
   if (!seriesResult.ok) return seriesResult;
 
-  const supabase = await createClient();
-  const artworksResult = await supabase
-    .from("artworks")
-    .select("id, series_id, title, medium, size, price, image_url, series(title, slug)")
-    .order("created_at", { ascending: true });
+  try {
+    const supabase = await createClient();
+    const artworksResult = await supabase
+      .from("artworks")
+      .select("id, series_id, title, medium, size, price, image_url, series(title, slug)")
+      .order("created_at", { ascending: true });
 
-  if (artworksResult.error) {
-    return { ok: false, error: message(artworksResult.error, "The artworks could not be loaded.") };
-  }
+    if (artworksResult.error) {
+      return { ok: false, error: message(artworksResult.error, "The artworks could not be loaded.") };
+    }
 
-  const artworks = ((artworksResult.data ?? []) as ArtworkAdminRow[]).map((row) => {
-    const series = Array.isArray(row.series) ? row.series[0] : row.series;
-    const artwork = mapArtwork(row);
+    const artworks = ((artworksResult.data ?? []) as ArtworkAdminRow[]).map((row) => {
+      const series = Array.isArray(row.series) ? row.series[0] : row.series;
+      const artwork = mapArtwork(row);
+      return {
+        ...artwork,
+        seriesTitle: series?.title ?? "Series",
+        seriesSlug: series?.slug ?? "",
+      };
+    });
+
     return {
-      ...artwork,
-      seriesTitle: series?.title ?? "Series",
-      seriesSlug: series?.slug ?? "",
+      ok: true,
+      source: "supabase",
+      data: {
+        artist: artistResult.data,
+        series: seriesResult.data,
+        artworks,
+      },
     };
-  });
-
-  return {
-    ok: true,
-    source: "supabase",
-    data: {
-      artist: artistResult.data,
-      series: seriesResult.data,
-      artworks,
-    },
-  };
+  } catch (error) {
+    return caught(error, "The artworks could not be loaded.");
+  }
 }
