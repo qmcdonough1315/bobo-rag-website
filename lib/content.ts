@@ -82,14 +82,10 @@ function missingNotesColumn(error: { message: string; code?: string } | null) {
   );
 }
 
-function missingSiteSettings(error: { message: string; code?: string } | null) {
+function missingSiteSettingsTable(error: { message: string; code?: string } | null) {
   if (!error) return false;
-  return (
-    error.code === "42P01" ||
-    error.code === "PGRST205" ||
-    (/site_settings/i.test(error.message) &&
-      /does not exist|schema cache|could not find/i.test(error.message))
-  );
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  return /could not find the table/i.test(error.message) && /site_settings/i.test(error.message);
 }
 
 function readCount(value: SeriesRow["artworks"]) {
@@ -221,7 +217,7 @@ export async function getFeaturedSeriesId(): Promise<LoadResult<string | null>> 
       .maybeSingle();
 
     if (result.error) {
-      if (missingSiteSettings(result.error)) {
+      if (missingSiteSettingsTable(result.error)) {
         return { ok: true, source: "supabase", data: null };
       }
       return { ok: false, error: message(result.error, "The homepage series could not be loaded.") };
