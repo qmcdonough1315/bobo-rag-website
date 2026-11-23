@@ -1,7 +1,7 @@
 import { GalleryImage } from "@/components/gallery-image";
 import { HomeSkeleton } from "@/components/skeletons";
-import { getArtist, getSeriesList } from "@/lib/content";
-import { firstSentence } from "@/lib/format";
+import { getArtist, getFeaturedSeriesId, getSeriesList } from "@/lib/content";
+import { firstSentence, pickFeaturedSeries } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { seedArtist, seedSeries } from "@/lib/seed";
 import type { Artist, Series } from "@/lib/types";
@@ -10,7 +10,7 @@ import { Suspense } from "react";
 
 export default function HomePage() {
   if (!isSupabaseConfigured()) {
-    return <HomeView artist={seedArtist} series={seedSeries} error={null} />;
+    return <HomeView artist={seedArtist} featured={pickFeaturedSeries(seedSeries, null)} error={null} />;
   }
 
   return (
@@ -21,17 +21,25 @@ export default function HomePage() {
 }
 
 async function HomeLive() {
-  const [artistResult, seriesResult] = await Promise.all([getArtist(), getSeriesList()]);
+  const [artistResult, seriesResult, featuredResult] = await Promise.all([
+    getArtist(),
+    getSeriesList(),
+    getFeaturedSeriesId(),
+  ]);
   const error = !artistResult.ok
     ? artistResult.error
     : !seriesResult.ok
       ? seriesResult.error
-      : null;
+      : !featuredResult.ok
+        ? featuredResult.error
+        : null;
+  const series = seriesResult.ok ? seriesResult.data : [];
+  const featured = pickFeaturedSeries(series, featuredResult.ok ? featuredResult.data : null);
 
   return (
     <HomeView
       artist={artistResult.ok ? artistResult.data : null}
-      series={seriesResult.ok ? seriesResult.data : []}
+      featured={featured}
       error={error}
     />
   );
@@ -39,17 +47,16 @@ async function HomeLive() {
 
 function HomeView({
   artist,
-  series,
+  featured,
   error,
 }: {
   artist: Artist | null;
-  series: Series[];
+  featured: Series | null;
   error: string | null;
 }) {
   const line = artist?.artStyle
     ? firstSentence(artist.artStyle)
     : "Paintings and works on paper.";
-  const featured = series[0];
 
   return (
     <div

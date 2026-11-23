@@ -140,6 +140,37 @@ insert into public.series (title, slug, cover_image_url)
 select 'Field Notes', 'field-notes', 'https://images.unsplash.com/photo-1577720643272-265f09367456?auto=format&fit=crop&w=1600&q=80'
 where not exists (select 1 from public.series where slug = 'field-notes');
 
+-- Homepage featured series.
+-- Existing projects that already ran this file can run this block on its own.
+-- Until the table exists, the homepage keeps showing the first series.
+create table if not exists public.site_settings (
+  id smallint primary key default 1 check (id = 1),
+  featured_series_id uuid references public.series (id) on delete set null
+);
+
+alter table public.site_settings enable row level security;
+
+grant select on public.site_settings to anon, authenticated;
+grant insert, update, delete on public.site_settings to authenticated;
+
+drop policy if exists "Public reads site settings" on public.site_settings;
+drop policy if exists "Editors write site settings" on public.site_settings;
+
+create policy "Public reads site settings"
+  on public.site_settings for select
+  to anon, authenticated
+  using (true);
+
+create policy "Editors write site settings"
+  on public.site_settings for all
+  to authenticated
+  using (true)
+  with check (true);
+
+insert into public.site_settings (id, featured_series_id)
+select 1, null
+where not exists (select 1 from public.site_settings);
+
 insert into public.artworks (series_id, title, medium, size, price, image_url)
 select s.id, v.title, v.medium, v.size, v.price, v.image_url
 from (

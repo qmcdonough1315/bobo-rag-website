@@ -20,6 +20,7 @@ async function AdminContent() {
       artist={result.data.artist}
       series={result.data.series}
       artworks={result.data.artworks}
+      featuredSeriesId={result.data.featuredSeriesId}
     />
   );
 }
